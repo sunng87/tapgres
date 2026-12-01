@@ -15,6 +15,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (`:o`) do the same from the command bar. The on-disk schema (version 1) is
   documented in [`docs/session-format.md`](docs/session-format.md).
 
+### Security
+
+- Dropped the unmaintained `rustls-pemfile` crate (RUSTSEC-2025-0134) in
+  favour of the `PemObject` API built into `rustls-pki-types`, which rustls
+  re-exports. `--tls-cert`/`--tls-key` behave as before, including acceptance
+  of PKCS#8, PKCS#1 and SEC1 private keys.
+
 ## [0.3.0]
 
 ## [0.2.0]

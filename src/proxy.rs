@@ -19,6 +19,7 @@ use std::sync::Arc;
 use std::task::{Context, Poll};
 
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
+use rustls::pki_types::pem::{Error as PemError, PemObject};
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, ServerName, UnixTime};
 use rustls::server::ServerConfig;
 use rustls::{ClientConfig, DigitallySignedStruct, SignatureScheme};
@@ -487,20 +488,25 @@ fn generate_ca_and_leaf(dir: &Path) -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
+/// Every `CERTIFICATE` section in `path`, in file order (so a chain file
+/// holding leaf + intermediates is fine). Non-certificate sections, such as
+/// a bundled private key, are skipped.
 fn load_pem_certs(path: &Path) -> Result<Vec<CertificateDer<'static>>, Box<dyn Error>> {
-    let mut rd = io::BufReader::new(fs::File::open(path)?);
-    let certs: Vec<_> = rustls_pemfile::certs(&mut rd).collect::<Result<_, _>>()?;
+    let certs: Vec<_> = CertificateDer::pem_file_iter(path)?.collect::<Result<_, _>>()?;
     if certs.is_empty() {
         return Err(format!("no certificates found in {}", path.display()).into());
     }
     Ok(certs)
 }
 
+/// The first private key in `path`, in any of the three PEM encodings rustls
+/// accepts: PKCS#8 (`PRIVATE KEY`), PKCS#1 (`RSA PRIVATE KEY`) or SEC1
+/// (`EC PRIVATE KEY`). Other sections are skipped.
 fn load_pem_key(path: &Path) -> Result<PrivateKeyDer<'static>, Box<dyn Error>> {
-    let mut rd = io::BufReader::new(fs::File::open(path)?);
-    let key = rustls_pemfile::private_key(&mut rd)?
-        .ok_or_else(|| format!("no private key found in {}", path.display()))?;
-    Ok(key)
+    PrivateKeyDer::from_pem_file(path).map_err(|e| match e {
+        PemError::NoItemsFound => format!("no private key found in {}", path.display()).into(),
+        other => other.into(),
+    })
 }
 
 /// A `ServerCertVerifier` that accepts anything. Only safe because the upstream
@@ -582,23 +588,140 @@ mod tests {
         }
 
         // The cert PEMs each yield exactly one certificate, and the server key
-        // yields a private key.
-        let mut rd = std::io::BufReader::new(std::fs::File::open(dir.join("ca.crt")).unwrap());
-        let ca: Vec<_> = rustls_pemfile::certs(&mut rd)
-            .collect::<Result<_, _>>()
-            .unwrap();
+        // yields a private key — loaded through the same `--tls-cert`/
+        // `--tls-key` path users hit.
+        let ca = load_pem_certs(&dir.join("ca.crt")).unwrap();
         assert_eq!(ca.len(), 1, "ca.crt should contain one certificate");
 
-        let mut rd = std::io::BufReader::new(std::fs::File::open(dir.join("server.crt")).unwrap());
-        let leaf: Vec<_> = rustls_pemfile::certs(&mut rd)
-            .collect::<Result<_, _>>()
-            .unwrap();
+        let leaf = load_pem_certs(&dir.join("server.crt")).unwrap();
         assert_eq!(leaf.len(), 1, "server.crt should contain one certificate");
 
-        let mut rd = std::io::BufReader::new(std::fs::File::open(dir.join("server.key")).unwrap());
         assert!(
-            rustls_pemfile::private_key(&mut rd).unwrap().is_some(),
-            "server.key should contain a private key"
+            matches!(
+                load_pem_key(&dir.join("server.key")).unwrap(),
+                PrivateKeyDer::Pkcs8(_)
+            ),
+            "server.key should contain a PKCS#8 private key"
+        );
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The `--tls-cert`/`--tls-key` branch of `materialize_tls` hands the
+    /// loaded PEM straight to rustls's `with_single_cert`, which checks the
+    /// key matches the certificate — so a successful build is proof the loader
+    /// delivers the material intact.
+    #[test]
+    fn materialize_tls_builds_server_config_from_user_supplied_pem() {
+        let dir = unique_temp_dir();
+        generate_ca_and_leaf(&dir).expect("cert generation should succeed");
+
+        let opts = ProxyOpts {
+            listen: String::new(),
+            upstream: "127.0.0.1:5432".to_string(),
+            tls_dir: PathBuf::new(),
+            tls_cert: Some(dir.join("server.crt")),
+            tls_key: Some(dir.join("server.key")),
+            no_upstream_tls: false,
+        };
+        let material =
+            materialize_tls(&opts).expect("user-supplied cert + key should build a ServerConfig");
+        assert!(
+            material.ca_cert_path.is_none(),
+            "nothing to install when the cert is user-supplied"
+        );
+        assert_eq!(
+            material.server_config.alpn_protocols,
+            vec![b"postgresql".to_vec()]
+        );
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A PEM section's body is opaque to the parser — `PemObject` dispatches
+    /// only on the `BEGIN <LABEL>` line — so a stand-in DER blob is enough to
+    /// pin which labels the loaders recognise. None of these bytes are a key.
+    const STAND_IN_DER_B64: &str = "MAMCAQU=";
+
+    fn write_pem(path: &Path, sections: &[(&str, &str)]) {
+        let mut pem = String::new();
+        for (label, body) in sections {
+            pem.push_str(&format!(
+                "-----BEGIN {label}-----\n{body}\n-----END {label}-----\n"
+            ));
+        }
+        fs::write(path, pem).unwrap();
+    }
+
+    /// `--tls-key` must keep accepting all three private-key encodings the
+    /// old `rustls_pemfile::private_key` did, and skip past a leading
+    /// certificate (the common `cert + key` concatenated bundle).
+    #[test]
+    fn load_pem_key_accepts_pkcs8_pkcs1_and_sec1_sections() {
+        let dir = unique_temp_dir();
+        let cases = [
+            ("PRIVATE KEY", "pkcs8.pem"),
+            ("RSA PRIVATE KEY", "pkcs1.pem"),
+            ("EC PRIVATE KEY", "sec1.pem"),
+        ];
+        for (label, name) in cases {
+            let path = dir.join(name);
+            write_pem(
+                &path,
+                &[("CERTIFICATE", STAND_IN_DER_B64), (label, STAND_IN_DER_B64)],
+            );
+            let key = load_pem_key(&path).unwrap_or_else(|e| panic!("{label} should load: {e}"));
+            let ok = match label {
+                "PRIVATE KEY" => matches!(key, PrivateKeyDer::Pkcs8(_)),
+                "RSA PRIVATE KEY" => matches!(key, PrivateKeyDer::Pkcs1(_)),
+                "EC PRIVATE KEY" => matches!(key, PrivateKeyDer::Sec1(_)),
+                _ => unreachable!(),
+            };
+            assert!(ok, "{label} should load as its own PrivateKeyDer variant");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn load_pem_key_reports_file_without_private_key() {
+        let dir = unique_temp_dir();
+        let path = dir.join("cert-only.pem");
+        write_pem(&path, &[("CERTIFICATE", STAND_IN_DER_B64)]);
+
+        let err = load_pem_key(&path).unwrap_err().to_string();
+        assert_eq!(err, format!("no private key found in {}", path.display()));
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn load_pem_certs_skips_keys_and_reports_file_without_certificate() {
+        let dir = unique_temp_dir();
+
+        // A bundle holding key + cert + key yields just the cert, in order.
+        let bundle = dir.join("bundle.pem");
+        write_pem(
+            &bundle,
+            &[
+                ("PRIVATE KEY", STAND_IN_DER_B64),
+                ("CERTIFICATE", STAND_IN_DER_B64),
+                ("RSA PRIVATE KEY", STAND_IN_DER_B64),
+            ],
+        );
+        let certs = load_pem_certs(&bundle).unwrap();
+        assert_eq!(
+            certs.len(),
+            1,
+            "only the CERTIFICATE section should be kept"
+        );
+
+        // A key-only file is reported with the path, like a missing key is.
+        let key_only = dir.join("key-only.pem");
+        write_pem(&key_only, &[("PRIVATE KEY", STAND_IN_DER_B64)]);
+        let err = load_pem_certs(&key_only).unwrap_err().to_string();
+        assert_eq!(
+            err,
+            format!("no certificates found in {}", key_only.display())
         );
 
         let _ = std::fs::remove_dir_all(&dir);
