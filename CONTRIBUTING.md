@@ -6,17 +6,18 @@ is all you need.
 ## Build and test
 
 The supported toolchain is a Nix dev shell that pins the Rust toolchain,
-`libpcap`, `pandoc`, and a local PostgreSQL 18 to point the tap at:
+`libpcap`, `cmake`, `pandoc`, and a local PostgreSQL 18 to point the tap at:
 
 ```sh
-nix develop        # Rust toolchain + libpcap + PostgreSQL 18 + pandoc
+nix develop        # Rust toolchain + libpcap + cmake + PostgreSQL 18 + pandoc
 cargo build
 cargo test         # runs the unit and integration tests
 ```
 
 Without Nix you need a Rust toolchain (Rust >= 1.89, the
-`rust-version` in `Cargo.toml`) and libpcap's development headers
-(`libpcap-dev` on Debian/Ubuntu, `libpcap` on Arch/Fedora):
+`rust-version` in `Cargo.toml`), CMake (it builds the AWS-LC C library behind
+rustls' crypto provider), and libpcap's development headers (`libpcap-dev` on
+Debian/Ubuntu, `libpcap` on Arch/Fedora):
 
 ```sh
 cargo build

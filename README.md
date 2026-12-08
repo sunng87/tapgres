@@ -135,7 +135,8 @@ nix run github:sunng87/tapgres -- --help      # try it without installing
 nix profile install github:sunng87/tapgres    # or install it
 ```
 
-**Build from source** (libpcap required — `libpcap-dev` on Debian/Ubuntu):
+**Build from source** (libpcap and CMake required — `libpcap-dev` and `cmake` on
+Debian/Ubuntu, `cmake` from Homebrew on macOS):
 
 ```sh
 cargo install --path .

@@ -36,15 +36,24 @@ crossbeam-channel = "0.5"
 # tokio drives the per-connection relay; tokio-rustls terminates TLS on the
 # client leg and (optionally) re-encrypts on the upstream leg.
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "io-util", "time"] }
-# tokio-rustls/rustls defaults pull in `aws_lc_rs` (→ aws-lc-sys, which needs
-# cmake/perl). Pin both to the `ring` provider to keep the build self-contained.
+# rustls' crypto backend is aws-lc-rs, and only aws-lc-rs: the `ring` crate is
+# never activated, compiled or linked (`cargo tree -i ring --target all` is
+# empty). Cargo.lock still carries a `ring` entry — rustls-webpki's
+# `ring?/alloc` weak feature keeps it *resolvable* — which is harmless.
+# `aws-lc-sys` compiles its C library with cmake, which is therefore a build
+# prerequisite alongside a C compiler (provided by the nix shell/package, and
+# preinstalled on CI runners).
 # PEM loading (user-supplied `--tls-cert`/`--tls-key`) uses the `PemObject` API
 # that rustls re-exports via `rustls::pki_types::pem` (rustls-pki-types ≥ 1.9),
 # replacing the unmaintained `rustls-pemfile` crate (RUSTSEC-2025-0134).
-tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12", "logging"] }
-rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["aws-lc-rs", "tls12", "logging"] }
+rustls = { version = "0.23", default-features = false, features = ["aws-lc-rs", "std", "tls12", "logging"] }
 # rcgen generates the CA + server certificate used to terminate client TLS.
-rcgen = "0.14"
+# Its default features select `ring`, so opt out and name what we need: the
+# `pem` serialisation used for ca.crt/ca.key/server.crt/server.key and the
+# aws-lc-rs backend, so rcgen shares rustls' crypto library instead of
+# dragging `ring` back in.
+rcgen = { version = "0.14", default-features = false, features = ["crypto", "pem", "aws_lc_rs"] }
 
 # --- manpage generation (`cargo run --example gen_manpage`) ---
 # clap_mangen renders the clap `Command` (the single source of truth for all

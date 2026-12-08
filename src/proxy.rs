@@ -428,7 +428,14 @@ fn materialize_tls(opts: &ProxyOpts) -> Result<TlsMaterial, Box<dyn Error>> {
         }
     };
 
-    let mut server_config = ServerConfig::builder()
+    // aws-lc-rs is the only crypto provider compiled in (see Cargo.toml), but
+    // name it anyway instead of letting `builder()` infer it from crate
+    // features: this way a provider sneaking into the feature set is a
+    // compile error rather than a runtime panic on the first TLS handshake.
+    let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
+
+    let mut server_config = ServerConfig::builder_with_provider(provider.clone())
+        .with_safe_default_protocol_versions()?
         .with_no_client_auth()
         .with_single_cert(certs, key)?;
     // Advertise the PostgreSQL ALPN protocol so PG17+ direct-SSL clients
@@ -438,7 +445,8 @@ fn materialize_tls(opts: &ProxyOpts) -> Result<TlsMaterial, Box<dyn Error>> {
 
     // The upstream leg talks to a local, user-controlled server, so we don't
     // verify its certificate — only that the handshake completes.
-    let client_config = ClientConfig::builder()
+    let client_config = ClientConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()?
         .dangerous()
         .with_custom_certificate_verifier(Arc::new(NoVerifier))
         .with_no_client_auth();
