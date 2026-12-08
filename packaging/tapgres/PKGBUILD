@@ -19,8 +19,9 @@ provides=('tapgres')
 depends=('gcc-libs' 'libpcap')
 # `pandoc` is needed to render the man page's Markdown sections to ROFF (see
 # examples/gen_manpage.rs). `cargo` builds both the binary and the gen_manpage
-# example; the latter is run in package() to emit the manual page.
-makedepends=('cargo' 'pandoc')
+# example; the latter is run in package() to emit the manual page. `cmake`
+# builds the AWS-LC C library behind rustls' aws-lc-rs crypto provider.
+makedepends=('cargo' 'pandoc' 'cmake')
 # The GitHub archive tarball extracts to tapgres-$pkgver/ (GitHub strips the
 # leading "v" from the tag) and includes Cargo.lock, so --frozen is safe.
 source=("$pkgname-$pkgver.tar.gz::https://github.com/sunng87/tapgres/archive/refs/tags/v$pkgver.tar.gz")
@@ -31,12 +32,13 @@ prepare() {
   cargo fetch --locked --target "$(rustc -vV | sed -n 's/host: //p')"
 }
 
-# `ring` (pulled in by rustls/tokio-rustls) compiles C and assembly via its
-# build script using the `cc` crate, which inherits CFLAGS/CXXFLAGS/CC from the
-# environment. makepkg exports the system hardening flags *and* the user's
-# toolchain (e.g. CC=clang) from /etc/makepkg.conf, and that combination can
-# break ring's native code (undefined reference to `adx_bmi2_available`).
-# Drop them so ring builds with the same clean toolchain as `cargo build`.
+# `aws-lc-sys` (pulled in by rustls/tokio-rustls via aws-lc-rs) compiles the
+# AWS-LC C library with cmake and the `cc` crate, which inherit CC/CFLAGS from
+# the environment. makepkg exports the system hardening flags *and* the user's
+# toolchain (e.g. CC=clang) from /etc/makepkg.conf, and that combination has
+# broken the crypto backend's native code before (ring: undefined reference to
+# `adx_bmi2_available`). Drop them so the C library builds with the same clean
+# toolchain as `cargo build`.
 build() {
   cd "$pkgname-$pkgver"
   unset CC CXX CFLAGS CXXFLAGS LDFLAGS RUSTFLAGS

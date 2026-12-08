@@ -15,6 +15,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (`:o`) do the same from the command bar. The on-disk schema (version 1) is
   documented in [`docs/session-format.md`](docs/session-format.md).
 
+### Changed
+
+- The TLS stack (rustls, tokio-rustls and rcgen) now runs on the `aws-lc-rs`
+  crypto provider, and the `ring` crate is no longer compiled or linked into
+  tapgres. The provider is also selected explicitly in the MITM proxy instead
+  of being inferred from crate features. Building from source now requires
+  CMake, which `aws-lc-sys` uses to compile the AWS-LC C library; the Nix
+  shell/package and the AUR `tapgres` package provide it, as do CI runners.
+
 ### Security
 
 - Dropped the unmaintained `rustls-pemfile` crate (RUSTSEC-2025-0134) in
