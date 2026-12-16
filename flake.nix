@@ -105,6 +105,7 @@
             ])
             pkgs.postgresql_18.out
             pkgs.pandoc
+            pkgs.cargo-audit
           ];
 
           buildInputs = [
