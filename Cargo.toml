@@ -18,7 +18,12 @@ pgwire = { version = "0.43", default-features = false }
 pcap = "2.4"
 bytes = "1"
 clap = { version = "4", features = ["derive"] }
-chrono = { version = "0.4", default-features = false, features = ["clock"] }
+# Timestamps only: the RFC 3339 capture timestamps kept in saved sessions and
+# the `HH:MM:SS.mmm` log-line prefix, in the system's local zone. The default
+# features are what that needs: `ZonedDateTime::now()` resolves the system
+# zone from `TZ`/`/etc/localtime` (platform tzdb on Linux/macOS) and falls
+# back to UTC when none is found.
+jiff = "1"
 regex = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

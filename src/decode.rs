@@ -13,10 +13,10 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use crossbeam_channel::{Receiver, Sender};
 
 use bytes::{Buf, Bytes};
-use chrono::{Local, SecondsFormat};
 
 use crate::filter::{DisplayFilter, DisplayMessage, MessageDirection};
 use crate::flow::{Direction, Role};
+use crate::time;
 
 // Pull in only the protocol-layer message definitions.
 use pgwire::messages::data::{DataRow, FORMAT_CODE_BINARY, FORMAT_CODE_TEXT, FieldDescription};
@@ -75,7 +75,7 @@ pub struct DataColumn {
 
 /// Current wall-clock time, for log line prefixes.
 pub fn ts() -> String {
-    Local::now().format("%H:%M:%S%.3f").to_string()
+    time::display_time(&time::now())
 }
 
 // --- output routing -------------------------------------------------------
@@ -258,9 +258,9 @@ impl MessageEmitter {
     }
 
     fn emit_with_detail(self, kind: &str, text: &str, detail: Option<EventDetail>) {
-        let captured_at = Local::now();
-        let timestamp = captured_at.to_rfc3339_opts(SecondsFormat::Millis, true);
-        let display_time = captured_at.format("%H:%M:%S%.3f");
+        let captured_at = time::now();
+        let timestamp = time::rfc3339_millis(&captured_at);
+        let display_time = time::display_time(&captured_at);
         let rendered = if text.is_empty() {
             format!("[{display_time}] [{}] {kind}", dir_tag(self.role))
         } else {
@@ -284,9 +284,9 @@ impl MessageEmitter {
     }
 
     fn warn(self, msg: &str) {
-        let captured_at = Local::now();
-        let timestamp = captured_at.to_rfc3339_opts(SecondsFormat::Millis, true);
-        let display_time = captured_at.format("%H:%M:%S%.3f");
+        let captured_at = time::now();
+        let timestamp = time::rfc3339_millis(&captured_at);
+        let display_time = time::display_time(&captured_at);
         let rendered = format!("[{display_time}] [{}] ⚠ {msg}", dir_tag(self.role));
         deliver(Output::Message {
             message: DisplayMessage {
