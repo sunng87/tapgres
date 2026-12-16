@@ -23,6 +23,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   of being inferred from crate features. Building from source now requires
   CMake, which `aws-lc-sys` uses to compile the AWS-LC C library; the Nix
   shell/package and the AUR `tapgres` package provide it, as do CI runners.
+- Timestamps are now produced by [`jiff`](https://docs.rs/jiff) instead of
+  `chrono`, which is no longer a dependency. Output is unchanged: log lines
+  still carry a local `HH:MM:SS.mmm` prefix and saved sessions still store
+  RFC 3339 timestamps with millisecond precision in the local offset (`Z`
+  when it is UTC). Reading a session is slightly more lenient: a trailing
+  RFC 9557 `[zone]` annotation and a `+HHMM` offset without a colon are now
+  accepted, while fractional seconds longer than nine digits (never written
+  by tapgres) are rejected.
 
 ### Security
 

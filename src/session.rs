@@ -12,11 +12,11 @@ use std::io::{self, BufRead, BufReader, LineWriter, Write};
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 
-use chrono::{Local, SecondsFormat};
 use serde::{Deserialize, Serialize};
 
 use crate::decode::{DataColumn, EventDetail, FieldSummary, Output};
 use crate::filter::{DisplayMessage, MessageDirection};
+use crate::time;
 
 /// Current on-disk JSONL schema. Readers refuse every other version so a
 /// future incompatible shape cannot be silently misinterpreted.
@@ -257,12 +257,10 @@ impl StoredRecord {
     }
 
     fn into_output(self, path: &Path, line: usize) -> Result<Output, SessionError> {
-        chrono::DateTime::parse_from_rfc3339(&self.timestamp).map_err(|error| {
-            SessionError::InvalidRecord {
-                path: path.to_path_buf(),
-                line,
-                message: format!("timestamp must be RFC 3339: {error}"),
-            }
+        time::parse_rfc3339(&self.timestamp).map_err(|error| SessionError::InvalidRecord {
+            path: path.to_path_buf(),
+            line,
+            message: format!("timestamp must be RFC 3339: {error}"),
         })?;
         match self.payload {
             StoredPayload::Message {
@@ -432,7 +430,7 @@ impl From<StoredDataColumn> for DataColumn {
 }
 
 fn now_timestamp() -> String {
-    Local::now().to_rfc3339_opts(SecondsFormat::Millis, true)
+    time::rfc3339_millis(&time::now())
 }
 
 #[cfg(test)]

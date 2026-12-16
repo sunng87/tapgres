@@ -12,4 +12,5 @@ pub mod net;
 pub mod proxy;
 pub mod session;
 pub mod state;
+pub mod time;
 pub mod tui;
