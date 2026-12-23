@@ -1315,9 +1315,9 @@ dependencies = [
 
 [[package]]
 name = "pgwire"
-version = "0.43.0"
+version = "0.44.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "458e52c23e4afe5f0667263ffdd15207bcc5b8499cc0fab56967c9f7aa9d509a"
+checksum = "73bc9b957292aad47697d45fd45a72a812d5c0429b201837ca4fd30f967c9336"
 dependencies = [
  "bytes",
  "derive-new",
